@@ -1,0 +1,128 @@
+{
+  "name": "ResumeIQ - 04 Delivery & Notifications",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "wf4-trigger",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.userEmail }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "wf4-check-email",
+      "name": "Email Provided?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.EMAIL_FROM || 'notifications@resumeiq.app' }}",
+        "toEmail": "={{ $json.userEmail }}",
+        "subject": "=ResumeIQ Analysis Report: {{ $json.candidate.name }} (Score: {{ $json.scores.overall }}/100)",
+        "html": "=<h2>ResumeIQ Analysis Report</h2><p>Candidate: <strong>{{ $json.candidate.name }}</strong></p><p>Overall Fit Score: <strong>{{ $json.scores.overall }}/100</strong></p><ul><li>Skills Match: {{ $json.scores.skills }}%</li><li>Experience: {{ $json.scores.experience }}%</li><li>ATS Compatibility: {{ $json.scores.atsCompatibility }}%</li><li>Formatting: {{ $json.scores.formatting }}%</li></ul><p>View your full interactive report at <a href=\"https://resumeiq.app/results\">ResumeIQ Dashboard</a>.</p>"
+      },
+      "id": "wf4-send-email",
+      "name": "Send Report Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [680, 220],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $env.SLACK_WEBHOOK_URL }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "wf4-check-slack",
+      "name": "Slack Configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \"🎯 *New Resume Evaluated*: \" + $json.candidate.name + \"\\n*Overall Score*: \" + $json.scores.overall + \"/100\\n*Skills*: \" + $json.candidate.skills.slice(0, 5).join(\", \")\n}"
+      },
+      "id": "wf4-send-slack",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 400],
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Email Provided?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Provided?": {
+      "main": [
+        [
+          {
+            "node": "Send Report Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Slack Configured?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack Configured?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack Configured?": {
+      "main": [
+        [
+          {
+            "node": "Post to Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["resumeiq", "email", "slack", "notifications"]
+}

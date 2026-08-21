@@ -1,0 +1,118 @@
+{
+  "name": "ResumeIQ - 05 Recruiter Bulk Screening",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "recruiter-bulk-intake",
+        "options": {
+          "binaryData": true
+        }
+      },
+      "id": "wf5-webhook-trigger",
+      "name": "Webhook: Recruiter Bulk Upload",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [180, 300],
+      "webhookId": "recruiter-bulk-webhook"
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "wf5-split-batches",
+      "name": "Split in Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [400, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": "resume-analyzer-full-pipeline"
+      },
+      "id": "wf5-execute-candidate-eval",
+      "name": "Evaluate Candidate Sub-Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [620, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const allCandidates = $input.all().map(item => item.json);\n\n// Sort descending by overall score\nallCandidates.sort((a, b) => (b.scores?.overall || 0) - (a.scores?.overall || 0));\n\n// Assign rank numbers and default recruiter status\nconst rankedList = allCandidates.map((c, index) => ({\n  id: c.id || ('cand-' + (index + 1)),\n  rank: index + 1,\n  name: c.candidate?.name || 'Unknown Candidate',\n  email: c.candidate?.email || '',\n  currentTitle: c.candidate?.currentTitle || 'Applicant',\n  overallScore: c.scores?.overall || 0,\n  skillsScore: c.scores?.skills || 0,\n  experienceScore: c.scores?.experience || 0,\n  atsScore: c.scores?.atsCompatibility || 0,\n  status: index < 3 ? 'shortlisted' : 'pending',\n  topSkills: (c.candidate?.skills || []).slice(0, 5),\n  analyzedAt: new Date().toISOString()\n}));\n\nreturn { json: { totalCandidates: rankedList.length, candidates: rankedList } };"
+      },
+      "id": "wf5-rank-candidates",
+      "name": "Rank & Aggregate Candidates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [840, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}"
+      },
+      "id": "wf5-respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1060, 300]
+    }
+  ],
+  "connections": {
+    "Webhook: Recruiter Bulk Upload": {
+      "main": [
+        [
+          {
+            "node": "Split in Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split in Batches": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Candidate Sub-Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Candidate Sub-Workflow": {
+      "main": [
+        [
+          {
+            "node": "Split in Batches",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Rank & Aggregate Candidates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rank & Aggregate Candidates": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["resumeiq", "recruiter", "bulk", "batch"]
+}

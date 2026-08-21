@@ -1,0 +1,71 @@
+{
+  "name": "ResumeIQ - 03 Scoring & Storage",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "wf3-trigger",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst analysis = item.analysis;\nconst scores = analysis.scores || {};\n\nconst skills = Math.min(100, Math.max(0, scores.skills || 75));\nconst experience = Math.min(100, Math.max(0, scores.experience || 70));\nconst atsCompatibility = Math.min(100, Math.max(0, scores.atsCompatibility || 80));\nconst formatting = Math.min(100, Math.max(0, scores.formatting || 75));\n\n// Multi-factor weighted composite score formula\nlet overall = 0;\nif (item.hasJobDescription) {\n  overall = Math.round((skills * 0.40) + (experience * 0.35) + (atsCompatibility * 0.15) + (formatting * 0.10));\n} else {\n  overall = Math.round((skills * 0.30) + (experience * 0.35) + (atsCompatibility * 0.20) + (formatting * 0.15));\n}\n\nconst analysisId = 'analysis-' + Math.random().toString(36).substring(2, 10) + '-' + Date.now().toString(36);\n\nconst finalPayload = {\n  id: analysisId,\n  fileName: item.fileName || 'resume.pdf',\n  analyzedAt: new Date().toISOString(),\n  hasJobDescription: item.hasJobDescription,\n  targetJobTitle: item.hasJobDescription ? (item.jobDescription.split('\\n')[0] || 'Target Role').substring(0, 100) : undefined,\n  scores: {\n    overall,\n    skills,\n    experience,\n    atsCompatibility,\n    formatting\n  },\n  candidate: analysis.candidate,\n  strengths: analysis.strengths || [],\n  areasForImprovement: analysis.areasForImprovement || [],\n  missingKeywords: analysis.missingKeywords || [],\n  atsBreakdown: analysis.atsBreakdown || {\n    score: atsCompatibility,\n    hasStandardSections: true,\n    hasCleanFormatting: true,\n    isSingleColumn: true,\n    hasStandardFonts: true,\n    parsableContacts: true\n  },\n  rawText: item.rawText,\n  userEmail: item.userEmail\n};\n\nreturn { json: finalPayload };"
+      },
+      "id": "wf3-compute-scores",
+      "name": "Compute Weighted Scores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO public.resumes (file_name, file_size_bytes, mime_type, raw_text, ocr_applied)\nVALUES ($1, $2, $3, $4, $5)\nRETURNING id;",
+        "queryParams": "={{ [ $json.fileName, $json.rawText.length, 'application/pdf', $json.rawText, false ] }}"
+      },
+      "id": "wf3-insert-db",
+      "name": "Save to PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.4,
+      "position": [680, 300],
+      "credentials": {
+        "postgres": {
+          "id": "postgres-resumeiq",
+          "name": "Postgres ResumeIQ"
+        }
+      },
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Compute Weighted Scores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Weighted Scores": {
+      "main": [
+        [
+          {
+            "node": "Save to PostgreSQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["resumeiq", "scoring", "storage", "postgres"]
+}

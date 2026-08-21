@@ -1,0 +1,139 @@
+{
+  "name": "ResumeIQ - 01 Ingestion & Parsing",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resume-intake",
+        "options": {
+          "binaryData": true
+        }
+      },
+      "id": "wf1-webhook-trigger",
+      "name": "Webhook: Resume Upload",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "resume-intake-webhook"
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "binaryPropertyName": "file"
+      },
+      "id": "wf1-extract-file",
+      "name": "Extract from File",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.text ? $json.text.length : 0 }}",
+              "operation": "largerEqual",
+              "value2": "100"
+            }
+          ]
+        }
+      },
+      "id": "wf1-check-text-length",
+      "name": "Check Text Length",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.ocr.space/parse/image",
+        "sendBinaryData": true,
+        "binaryPropertyName": "file",
+        "options": {},
+        "headerParametersUi": {
+          "parameter": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.OCR_SPACE_API_KEY || 'helloworld' }}"
+            }
+          ]
+        }
+      },
+      "id": "wf1-ocr-fallback",
+      "name": "OCR Space Fallback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [860, 420]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nlet text = '';\nlet ocrUsed = false;\n\nif (item.json.ParsedResults && item.json.ParsedResults.length > 0) {\n  text = item.json.ParsedResults[0].ParsedText || '';\n  ocrUsed = true;\n} else if (item.json.text) {\n  text = item.json.text;\n}\n\n// Clean and normalize text\nconst cleanedText = text\n  .replace(/\\r\\n/g, '\\n')\n  .replace(/\\t/g, ' ')\n  .replace(/[ \\u00A0]+/g, ' ')\n  .replace(/\\n{3,}/g, '\\n\\n')\n  .trim();\n\nconst fileName = $('Webhook: Resume Upload').first().binary?.file?.fileName || 'uploaded_resume.pdf';\nconst fileSize = $('Webhook: Resume Upload').first().binary?.file?.fileSize || cleanedText.length;\nconst mimeType = $('Webhook: Resume Upload').first().binary?.file?.mimeType || 'application/pdf';\nconst jobDescription = $('Webhook: Resume Upload').first().json.jobDescription || '';\nconst userEmail = $('Webhook: Resume Upload').first().json.email || '';\n\nreturn {\n  json: {\n    fileName,\n    fileSize,\n    mimeType,\n    rawText: cleanedText,\n    jobDescription: jobDescription.trim(),\n    userEmail,\n    ocrUsed,\n    charCount: cleanedText.length,\n    wordCount: cleanedText.split(/\\s+/).filter(Boolean).length,\n    hasJobDescription: Boolean(jobDescription.trim().length > 0)\n  }\n};"
+      },
+      "id": "wf1-normalize-text",
+      "name": "Clean & Normalize Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1080, 300]
+    }
+  ],
+  "connections": {
+    "Webhook: Resume Upload": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Check Text Length",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Text Length": {
+      "main": [
+        [
+          {
+            "node": "Clean & Normalize Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OCR Space Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OCR Space Fallback": {
+      "main": [
+        [
+          {
+            "node": "Clean & Normalize Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["resumeiq", "ingestion", "parsing"]
+}
